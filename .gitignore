@@ -1,0 +1,13 @@
+_probe/
+tendedero-main/
+Tendedero/
+Tendedero-for-Windows/
+build/
+dist/
+*.zip
+*.exe
+*.pdb
+*.log
+.vs/
+bin/
+obj/
