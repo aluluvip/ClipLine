@@ -170,7 +170,7 @@ namespace ClipLine
             SystemEvents.UserPreferenceChanged += (s, a) =>
             {
                 if (a.Category == UserPreferenceCategory.General || a.Category == UserPreferenceCategory.Color)
-                    Dispatcher.BeginInvoke(new Action(() => { line.Retheme(); RebuildTrayMenu(); }));
+                    Dispatcher.BeginInvoke(new Action(() => RefreshTheme()));
             };
 
             ListenForSecondInstance();
@@ -334,6 +334,10 @@ namespace ClipLine
                     handled = true;
                 }
             }
+            else if (msg == Native.WM_SETTINGCHANGE)
+            {
+                Dispatcher.BeginInvoke(new Action(() => RefreshTheme()));
+            }
             else if (wmTaskbarCreated != 0 && msg == (int)wmTaskbarCreated)
             {
                 trayAdded = false;
@@ -341,6 +345,40 @@ namespace ClipLine
                 Dispatcher.BeginInvoke(new Action(() => EnsureTrayIcon()));
             }
             return IntPtr.Zero;
+        }
+
+        void RefreshTheme()
+        {
+            Theme.Forget();
+            if (line != null) line.Retheme();
+            UpdateTrayIcon();
+            RebuildTrayMenu();
+        }
+
+        void UpdateTrayIcon()
+        {
+            if (quitting || !trayAdded || mainHwnd == IntPtr.Zero) return;
+            IntPtr nextIcon = LoadTrayHIcon();
+            if (nextIcon == IntPtr.Zero) return;
+            IntPtr oldIcon = trayHIcon;
+            trayHIcon = nextIcon;
+            try
+            {
+                var nid = new Native.NOTIFYICONDATA
+                {
+                    cbSize = Marshal.SizeOf(typeof(Native.NOTIFYICONDATA)),
+                    hWnd = mainHwnd,
+                    uID = TrayIconId,
+                    uFlags = Native.NIF_ICON,
+                    hIcon = trayHIcon,
+                };
+                Native.Shell_NotifyIconW(Native.NIM_MODIFY, ref nid);
+            }
+            catch { }
+            if (oldIcon != IntPtr.Zero && oldIcon != trayHIcon)
+            {
+                try { Native.DestroyIcon(oldIcon); } catch { }
+            }
         }
 
         // ---- tray ------------------------------------------------------------
@@ -663,68 +701,71 @@ namespace ClipLine
         {
             int cx = Native.GetSystemMetrics(Native.SM_CXSMICON);
             int cy = Native.GetSystemMetrics(Native.SM_CYSMICON);
-            if (cx <= 0) cx = 16;
-            if (cy <= 0) cy = 16;
+            int size = Math.Max(16, Math.Min(64, Math.Max(cx, cy)));
+            bool darkTaskbar = Theme.IsTaskbarDark;
 
-            // Load the exact DPI-matched frame from the exe's embedded app.ico (#32512).
-            try
+            using (var bmp = RenderMonoTrayBitmap(size, darkTaskbar))
             {
-                IntPtr hMod = Native.GetModuleHandle(null);
-                IntPtr hIcon = Native.LoadImage(hMod, new IntPtr(32512), Native.IMAGE_ICON, cx, cy, Native.LR_DEFAULTCOLOR);
-                if (hIcon != IntPtr.Zero) return hIcon;
-            }
-            catch { }
-
-            try
-            {
-                using (var exeIcon = Icon.ExtractAssociatedIcon(System.Reflection.Assembly.GetExecutingAssembly().Location))
-                {
-                    if (exeIcon != null)
-                    {
-                        using (var sized = new Icon(exeIcon, new System.Drawing.Size(cx, cy)))
-                        {
-                            using (var bmp = sized.ToBitmap()) return bmp.GetHicon();
-                        }
-                    }
-                }
-            }
-            catch { }
-
-            // Fallback: crisp drawn icon
-            int size = Math.Max(32, cx);
-            using (var bmp = new Bitmap(size, size))
-            using (var g = Graphics.FromImage(bmp))
-            {
-                g.SmoothingMode = SmoothingMode.AntiAlias;
-                g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-                g.Clear(Color.Transparent);
-
-                var rect = new Rectangle(1, 1, size - 2, size - 2);
-                using (var path = RoundRect(rect, Math.Max(6, size / 4)))
-                using (var brush = new LinearGradientBrush(rect, Color.FromArgb(0x14, 0x9B, 0x8E), Color.FromArgb(0x0B, 0x3A, 0x5A), 45f))
-                    g.FillPath(brush, path);
-
-                using (var pen = new Pen(Color.FromArgb(235, 255, 255, 255), size * 0.055f))
-                {
-                    g.DrawCurve(pen, new[] {
-                        new PointF(size * 0.10f, size * 0.30f), new PointF(size * 0.30f, size * 0.40f),
-                        new PointF(size * 0.50f, size * 0.43f), new PointF(size * 0.70f, size * 0.40f),
-                        new PointF(size * 0.90f, size * 0.30f) });
-                }
-
-                using (var peg = new SolidBrush(Color.FromArgb(0xFF, 0xC8, 0x57)))
-                    g.FillRectangle(peg, size * 0.42f, size * 0.25f, size * 0.16f, size * 0.40f);
-                using (var band = new SolidBrush(Color.FromArgb(220, 0x4A, 0x58, 0x66)))
-                    g.FillRectangle(band, size * 0.42f, size * 0.38f, size * 0.16f, size * 0.06f);
-
                 return bmp.GetHicon();
             }
         }
 
-        static GraphicsPath RoundRect(Rectangle r, int radius)
+        /// <summary>
+        /// Renders a crisp Windows 11-style monochrome line-art tray icon (a curved clothesline
+        /// with a clothespin and a hanging photo card outline) that adapts automatically to dark
+        /// and light taskbar themes.
+        /// </summary>
+        internal static Bitmap RenderMonoTrayBitmap(int size, bool darkTaskbar)
+        {
+            var bmp = new Bitmap(size, size, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            using (var g = Graphics.FromImage(bmp))
+            {
+                g.SmoothingMode = SmoothingMode.HighQuality;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                g.Clear(Color.Transparent);
+
+                float s = size / 20f;
+                float sw = Math.Max(1.3f, 1.55f * s);
+                Color fg = darkTaskbar ? Color.FromArgb(250, 248, 249, 250) : Color.FromArgb(245, 24, 24, 27);
+
+                using (var pen = new Pen(fg, sw) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                using (var pegPen = new Pen(fg, sw * 1.25f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                using (var innerPen = new Pen(fg, Math.Max(1.1f, sw * 0.85f)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                {
+                    // 1. Curved clothesline wire spanning across the upper area
+                    g.DrawBezier(pen,
+                        1.1f * s, 4.2f * s,
+                        6.2f * s, 6.4f * s,
+                        13.8f * s, 6.4f * s,
+                        18.9f * s, 4.2f * s);
+
+                    // 2. Crisp small clothespin gripping the wire at center
+                    g.DrawLine(pegPen, 10.0f * s, 2.4f * s, 10.0f * s, 7.6f * s);
+
+                    // 3. Rounded photo card outline hanging from the clothespin
+                    var card = new RectangleF(4.0f * s, 7.4f * s, 12.0f * s, 10.2f * s);
+                    using (var cardPath = RoundRectF(card, 2.2f * s))
+                        g.DrawPath(pen, cardPath);
+
+                    // 4. Minimalist single-stroke mountain wave inside the card
+                    var wave = new[]
+                    {
+                        new PointF(6.3f * s, 14.8f * s),
+                        new PointF(8.8f * s, 11.7f * s),
+                        new PointF(11.1f * s, 14.1f * s),
+                        new PointF(12.6f * s, 12.6f * s),
+                        new PointF(13.9f * s, 14.8f * s),
+                    };
+                    g.DrawLines(innerPen, wave);
+                }
+            }
+            return bmp;
+        }
+
+        static GraphicsPath RoundRectF(RectangleF r, float radius)
         {
             var path = new GraphicsPath();
-            int d = radius * 2;
+            float d = Math.Min(radius * 2f, Math.Min(r.Width, r.Height));
             path.AddArc(r.X, r.Y, d, d, 180, 90);
             path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
             path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);

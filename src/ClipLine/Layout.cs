@@ -21,7 +21,7 @@ namespace ClipLine
         public static double PinHeight { get { return 20; } }
         public static double CardHeight(double s) { return PhotoHeight(s) + 24; }
         public static double Spacing(double s) { return CardWidth(s) + 24; }
-        public static double RopeTop { get { return 12; } }
+        public static double RopeTop { get { return 15; } }
         public static double BarHeight(double s) { return PhotoHeight(s) + 78; }
         public static double Sag(double width) { return Math.Min(30, width * 0.018); }
     }

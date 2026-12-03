@@ -89,6 +89,10 @@ namespace ClipLine
         public bool IsSearchVisible { get { return searchHost != null && searchHost.Visibility == Visibility.Visible; } }
 
         Border menuButton;
+        TextBlock menuLabel;
+        System.Windows.Shapes.Path menuIconPath;
+        System.Windows.Shapes.Path menuChevronPath;
+        bool menuHovered;
 
         public LineWindow(LineStore store, ClipboardWatcher clip)
         {
@@ -166,30 +170,77 @@ namespace ClipLine
             };
             root.Children.Add(searchHost);
 
-            // Subtle translucent menu pill in the top-right corner as an extra route alongside the tray icon.
+            // Centered frosted capsule pill tucked cleanly above the middle of the sagging wire,
+            // well clear of maximized apps' top-right Close (X) button.
+            menuIconPath = new System.Windows.Shapes.Path
+            {
+                Data = Geometry.Parse("M 0,1.5 L 11,1.5 M 0,5.2 L 11,5.2 M 0,8.9 L 8,8.9"),
+                StrokeThickness = 1.5,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round,
+                Width = 11,
+                Height = 10.5,
+                VerticalAlignment = VerticalAlignment.Center,
+                IsHitTestVisible = false,
+            };
+            menuLabel = new TextBlock
+            {
+                Text = Loc.Menu,
+                FontSize = 12,
+                FontWeight = FontWeights.Medium,
+                Margin = new Thickness(7, 0, 5, 0.5),
+                VerticalAlignment = VerticalAlignment.Center,
+                IsHitTestVisible = false,
+            };
+            menuChevronPath = new System.Windows.Shapes.Path
+            {
+                Data = Geometry.Parse("M 0,0 L 3.4,3.4 L 6.8,0"),
+                StrokeThickness = 1.4,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round,
+                StrokeLineJoin = PenLineJoin.Round,
+                Width = 7,
+                Height = 4,
+                VerticalAlignment = VerticalAlignment.Center,
+                Opacity = 0.72,
+                IsHitTestVisible = false,
+            };
+            var menuRow = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                IsHitTestVisible = false,
+            };
+            menuRow.Children.Add(menuIconPath);
+            menuRow.Children.Add(menuLabel);
+            menuRow.Children.Add(menuChevronPath);
+
             menuButton = new Border
             {
-                Width = 28,
-                Height = 22,
-                CornerRadius = new CornerRadius(11),
+                Height = 25,
+                MinWidth = 78,
+                Padding = new Thickness(12, 0, 11, 0),
+                CornerRadius = new CornerRadius(12.5),
                 BorderThickness = new Thickness(1),
-                HorizontalAlignment = HorizontalAlignment.Right,
+                HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Top,
-                Margin = new Thickness(0, 10, 14, 0),
-                Opacity = 0.55,
+                Margin = new Thickness(0, 3, 0, 0),
+                Opacity = 0.88,
                 Cursor = Cursors.Hand,
-                ToolTip = Loc.Menu,
-                Child = new TextBlock
+                ToolTip = Loc.Menu + "  (Ctrl+Alt+M)",
+                Effect = new System.Windows.Media.Effects.DropShadowEffect
                 {
-                    Text = "\u22EF",
-                    FontSize = 14,
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    IsHitTestVisible = false,
+                    Color = Colors.Black,
+                    BlurRadius = 10,
+                    ShadowDepth = 2,
+                    Direction = 270,
+                    Opacity = 0.24,
                 },
+                Child = menuRow,
             };
-            menuButton.MouseEnter += (s, e) => menuButton.Opacity = 0.95;
-            menuButton.MouseLeave += (s, e) => menuButton.Opacity = 0.55;
+            menuButton.MouseEnter += (s, e) => { menuHovered = true; ApplyMenuButtonStyle(); };
+            menuButton.MouseLeave += (s, e) => { menuHovered = false; ApplyMenuButtonStyle(); };
             menuButton.MouseLeftButtonDown += (s, e) => { e.Handled = true; AskForMenu(); };
             menuButton.MouseRightButtonUp += (s, e) => { e.Handled = true; AskForMenu(); };
             root.Children.Add(menuButton);
@@ -306,15 +357,31 @@ namespace ClipLine
             searchBox.Foreground = Theme.Brush(Theme.Text);
             searchBox.CaretBrush = Theme.Brush(Theme.Text);
 
-            if (menuButton != null)
-            {
-                menuButton.Background = Theme.Brush(dark ? Color.FromArgb(175, 0x26, 0x27, 0x30) : Color.FromArgb(190, 0xFF, 0xFF, 0xFF));
-                menuButton.BorderBrush = Theme.Brush(dark ? Color.FromArgb(55, 255, 255, 255) : Color.FromArgb(35, 0, 0, 0));
-                ((TextBlock)menuButton.Child).Foreground = Theme.Brush(dark ? Color.FromArgb(230, 255, 255, 255) : Color.FromArgb(200, 0, 0, 0));
-            }
+            ApplyMenuButtonStyle();
 
             rope.InvalidateVisual();
             Rebuild();
+        }
+
+        void ApplyMenuButtonStyle()
+        {
+            if (menuButton == null) return;
+            bool dark = Theme.IsDark;
+            menuButton.Opacity = menuHovered ? 1.0 : 0.88;
+            if (menuHovered)
+            {
+                menuButton.Background = Theme.Brush(dark ? Color.FromArgb(242, 0x2F, 0x33, 0x42) : Color.FromArgb(250, 0xFF, 0xFF, 0xFF));
+                menuButton.BorderBrush = Theme.Brush(Color.FromArgb(185, 0x14, 0x9B, 0x8E));
+            }
+            else
+            {
+                menuButton.Background = Theme.Brush(dark ? Color.FromArgb(215, 0x22, 0x24, 0x2E) : Color.FromArgb(232, 0xFF, 0xFF, 0xFF));
+                menuButton.BorderBrush = Theme.Brush(dark ? Color.FromArgb(72, 255, 255, 255) : Color.FromArgb(46, 0, 0, 0));
+            }
+            var fg = Theme.Brush(dark ? Color.FromArgb(242, 0xF4, 0xF6, 0xFA) : Color.FromArgb(235, 0x22, 0x25, 0x2E));
+            if (menuLabel != null) menuLabel.Foreground = fg;
+            if (menuIconPath != null) menuIconPath.Stroke = fg;
+            if (menuChevronPath != null) menuChevronPath.Stroke = fg;
         }
 
         void Rebuild()
@@ -635,7 +702,7 @@ namespace ClipLine
         {
             if (ContextMenuAsked == null) return;
             if (menuButton == null) return;
-            ContextMenuAsked(menuButton.PointToScreen(new Point(0, menuButton.ActualHeight + 4)));
+            ContextMenuAsked(menuButton.PointToScreen(new Point(0, menuButton.ActualHeight + 5)));
         }
 
         public static bool DiagOn;
@@ -1357,11 +1424,7 @@ namespace ClipLine
                 case 4:
                     summoned = true;
                     Reveal(false);
-                    RunWhenDown(() =>
-                    {
-                        if (ContextMenuAsked != null)
-                            ContextMenuAsked(PointToScreen(new Point(Math.Max(0, ActualWidth - 40), Layout.RopeTop + 36)));
-                    });
+                    RunWhenDown(() => AskForMenu());
                     break;
                 case 5: ScrollBy(-1); break;
                 case 6: ScrollBy(1); break;
@@ -1374,7 +1437,8 @@ namespace ClipLine
 
         public void RefreshLanguage()
         {
-            if (menuButton != null) menuButton.ToolTip = Loc.Menu;
+            if (menuButton != null) menuButton.ToolTip = Loc.Menu + "  (Ctrl+Alt+M)";
+            if (menuLabel != null) menuLabel.Text = Loc.Menu;
             emptyHint.Text = string.IsNullOrEmpty(filter) ? Loc.Hint : Loc.EmptySearch;
             foreach (var v in views) v.InvalidateVisual();
         }

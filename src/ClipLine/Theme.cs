@@ -8,6 +8,7 @@ namespace ClipLine
     public static class Theme
     {
         static bool? dark;
+        static bool? taskbarDark;
 
         public static bool IsDark
         {
@@ -30,7 +31,34 @@ namespace ClipLine
             }
         }
 
-        public static void Forget() { dark = null; }
+        /// <summary>
+        /// Windows 10/11 taskbar theme (SystemUsesLightTheme), which can differ from app theme
+        /// (e.g. dark taskbar with light apps). Used so the monochrome tray icon always matches
+        /// native system tray icons.
+        /// </summary>
+        public static bool IsTaskbarDark
+        {
+            get
+            {
+                if (taskbarDark.HasValue) return taskbarDark.Value;
+                var forced = Environment.GetEnvironmentVariable("CLIPLINE_THEME");
+                if (string.Equals(forced, "dark", StringComparison.OrdinalIgnoreCase)) { taskbarDark = true; return true; }
+                if (string.Equals(forced, "light", StringComparison.OrdinalIgnoreCase)) { taskbarDark = false; return false; }
+                try
+                {
+                    using (var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
+                    {
+                        var v = key != null ? key.GetValue("SystemUsesLightTheme") : null;
+                        if (v is int) { taskbarDark = ((int)v == 0); return taskbarDark.Value; }
+                    }
+                }
+                catch { }
+                taskbarDark = IsDark;
+                return taskbarDark.Value;
+            }
+        }
+
+        public static void Forget() { dark = null; taskbarDark = null; }
 
         public static Color PanelTop { get { return IsDark ? C(0x25, 0x24, 0x2D) : C(0xEF, 0xF1, 0xFC); } }
         public static Color PanelBottom { get { return IsDark ? C(0x2C, 0x25, 0x2A) : C(0xFC, 0xEF, 0xF3); } }
